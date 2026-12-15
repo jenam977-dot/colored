@@ -100,11 +100,12 @@ impl ShouldColorize {
     /// Reads environment variables and checks if output is a tty to determine
     /// whether colorization should be used or not.
     /// `CLICOLOR_FORCE` takes highest priority, followed by `NO_COLOR`,
-    /// followed by `CLICOLOR` combined with tty check.
+    /// followed by `CLICOLOR` combined with tty check and `TERM=dumb`.
     #[must_use]
     pub fn from_env() -> Self {
         Self {
             clicolor: Self::normalize_env(env::var("CLICOLOR")).unwrap_or(true)
+                && Self::term_supports_color(env::var("TERM"))
                 && io::stdout().is_terminal(),
             clicolor_force: Self::resolve_clicolor_force(
                 env::var("NO_COLOR"),
@@ -143,6 +144,12 @@ impl ShouldColorize {
 
     fn normalize_env(env_res: Result<String, env::VarError>) -> Option<bool> {
         env_res.map_or(None, |string| Some(string != "0"))
+    }
+
+    fn term_supports_color(term: Result<String, env::VarError>) -> bool {
+        // A dumb terminal cannot display ANSI escape sequences.
+        // `CLICOLOR_FORCE` can still force colorization on.
+        term.map_or(true, |term| term != "dumb")
     }
 
     fn resolve_clicolor_force(
@@ -186,6 +193,23 @@ mod specs {
 
                 ctx.it("should return Some(false) if == 0", |()| {
                     Some(false) == ShouldColorize::normalize_env(Ok(String::from("0")))
+                });
+            });
+
+            ctx.specify("::term_supports_color", |ctx| {
+                ctx.it("should return false for TERM=dumb", |()| {
+                    assert!(!ShouldColorize::term_supports_color(Ok(String::from(
+                        "dumb"
+                    ))));
+                });
+
+                ctx.it("should return true for other or unset TERM", |()| {
+                    assert!(ShouldColorize::term_supports_color(Ok(String::from(
+                        "xterm-256color"
+                    ))));
+                    assert!(ShouldColorize::term_supports_color(Err(
+                        env::VarError::NotPresent
+                    )));
                 });
             });
 
